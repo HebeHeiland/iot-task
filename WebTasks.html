@@ -1,0 +1,81 @@
+<!doctype html>
+<html>
+  <head>
+    <meta http-equiv="content-type" content="text/html; charset=UTF-8">
+    <link type="text/css" rel="stylesheet" href="WebTasks.css">
+    <title>Experiment</title>
+
+    <!-- Qualtrics Bridge: MUST stay above webtasks.nocache.js -->
+    <script>
+      (function () {
+        const iotLogs = [];
+        // Needs to match Qualtrics exactly so that Qualtrics advances to the next part of the survey 
+        const END_PHRASE = "thank you for your participation";
+
+        const OrigXHR = window.XMLHttpRequest;
+        window.XMLHttpRequest = function () {
+          const xhr = new OrigXHR();
+          let isPhpCall = false;
+          let targetUrl = "";
+
+          const origOpen = xhr.open;
+          xhr.open = function (method, url) {
+            targetUrl = String(url || "");
+            isPhpCall = targetUrl.toLowerCase().includes(".php");
+            return origOpen.apply(xhr, arguments);
+          };
+
+          const origSend = xhr.send;
+          xhr.send = function (body) {
+            if (!isPhpCall) return origSend.apply(xhr, arguments);
+
+            iotLogs.push({
+              endpoint: targetUrl,
+              body: body,
+              ts: Date.now()
+            });
+            
+            // Checks if the IOT was actually captured
+            console.log("IOT captured:", targetUrl, body);
+
+            setTimeout(() => {
+              Object.defineProperty(xhr, "readyState", { value: 4 });
+              Object.defineProperty(xhr, "status", { value: 200 });
+              Object.defineProperty(xhr, "responseText", { value: "OK" });
+              if (typeof xhr.onreadystatechange === "function") xhr.onreadystatechange();
+              if (typeof xhr.onload === "function") xhr.onload();
+            }, 5);
+          };
+
+          return xhr;
+        };
+
+        window.addEventListener("DOMContentLoaded", () => {
+          const observer = new MutationObserver(() => {
+            const text = (document.body.innerText || "").toLowerCase();
+            if (text.includes(END_PHRASE)) {
+              observer.disconnect();
+              window.parent.postMessage(
+                { type: "QUALTRICS_IOT_COMPLETE", payload: JSON.stringify(iotLogs) },
+                "*"
+              );
+            }
+          });
+          observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+        });
+      })();
+    </script>
+
+    <!-- Loads the compiled GWT task -->
+    <script type="text/javascript" language="javascript" src="webtasks/webtasks.nocache.js"></script>
+  </head>
+
+  <body>
+    <noscript>
+      <div style="width: 22em; position: absolute; left: 50%; margin-left: -11em; color: red; background-color: white; border: 1px solid red; padding: 4px; font-family: sans-serif">
+        Your web browser must have JavaScript enabled
+        in order for this application to display correctly.
+      </div>
+    </noscript>
+  </body>
+</html>

@@ -10,6 +10,7 @@
       (function () {
         const iotLogs = [];
         let iotFinishedSent = false;
+        let finishObserver = null;
 
         const OrigXHR = window.XMLHttpRequest;
         window.XMLHttpRequest = function () {
@@ -36,7 +37,7 @@
 
             console.log("IOT captured:", targetUrl, body);
 
-            setTimeout(() => {
+            setTimeout(function () {
               Object.defineProperty(xhr, "readyState", { value: 4, configurable: true });
               Object.defineProperty(xhr, "status", { value: 200, configurable: true });
               Object.defineProperty(xhr, "responseText", { value: "OK", configurable: true });
@@ -48,14 +49,23 @@
           return xhr;
         };
 
+        function hideEndScreen() {
+          if (document.body) {
+            document.body.style.visibility = "hidden";
+            document.body.style.pointerEvents = "none";
+          }
+        }
+
         function notifyQualtricsComplete() {
           if (iotFinishedSent) return;
           iotFinishedSent = true;
+          hideEndScreen();
+          if (finishObserver) finishObserver.disconnect();
           clearInterval(finishTimer);
 
-          console.log("IOT -> Sending completion data to Qualtrics. Entries:", iotLogs.length);
+          console.log("IOT -> Auto-advancing to Qualtrics. Entries:", iotLogs.length);
 
-          // Short delay ensures any final trial XHR log is captured first
+          // Short delay ensures the final trial's XHR log finishes capturing first
           setTimeout(function () {
             window.parent.postMessage(
               {
@@ -67,14 +77,31 @@
           }, 500);
         }
 
-        function checkHashForFinish() {
-          if (window.location.hash && window.location.hash.indexOf("#iot-complete") === 0) {
+        function checkForEndScreen() {
+          if (iotFinishedSent || !document.body) return;
+
+          const hasEndLink = Boolean(
+            document.querySelector('a[href*="prolific"], a[href^="#iot-complete"]')
+          );
+          const text = (document.body.innerText || "").toLowerCase();
+          const hasEndText = text.indexOf("thank you for taking part") !== -1;
+
+          if (hasEndLink || hasEndText) {
             notifyQualtricsComplete();
           }
         }
 
-        window.addEventListener("hashchange", checkHashForFinish);
-        const finishTimer = setInterval(checkHashForFinish, 250);
+        window.addEventListener("DOMContentLoaded", function () {
+          checkForEndScreen();
+          finishObserver = new MutationObserver(checkForEndScreen);
+          finishObserver.observe(document.body, {
+            childList: true,
+            subtree: true,
+            characterData: true
+          });
+        });
+
+        const finishTimer = setInterval(checkForEndScreen, 250);
       })();
     </script>
 

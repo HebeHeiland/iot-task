@@ -9,8 +9,7 @@
     <script>
       (function () {
         const iotLogs = [];
-        // Needs to match Qualtrics exactly so that Qualtrics advances to the next part of the survey 
-        const END_PHRASE = "thank you for your participation";
+        let iotFinishedSent = false;
 
         const OrigXHR = window.XMLHttpRequest;
         window.XMLHttpRequest = function () {
@@ -34,14 +33,13 @@
               body: body,
               ts: Date.now()
             });
-            
-            // Checks if the IOT was actually captured
+
             console.log("IOT captured:", targetUrl, body);
 
             setTimeout(() => {
-              Object.defineProperty(xhr, "readyState", { value: 4 });
-              Object.defineProperty(xhr, "status", { value: 200 });
-              Object.defineProperty(xhr, "responseText", { value: "OK" });
+              Object.defineProperty(xhr, "readyState", { value: 4, configurable: true });
+              Object.defineProperty(xhr, "status", { value: 200, configurable: true });
+              Object.defineProperty(xhr, "responseText", { value: "OK", configurable: true });
               if (typeof xhr.onreadystatechange === "function") xhr.onreadystatechange();
               if (typeof xhr.onload === "function") xhr.onload();
             }, 5);
@@ -50,19 +48,33 @@
           return xhr;
         };
 
-        window.addEventListener("DOMContentLoaded", () => {
-          const observer = new MutationObserver(() => {
-            const text = (document.body.innerText || "").toLowerCase();
-            if (text.includes(END_PHRASE)) {
-              observer.disconnect();
-              window.parent.postMessage(
-                { type: "QUALTRICS_IOT_COMPLETE", payload: JSON.stringify(iotLogs) },
-                "*"
-              );
-            }
-          });
-          observer.observe(document.body, { childList: true, subtree: true, characterData: true });
-        });
+        function notifyQualtricsComplete() {
+          if (iotFinishedSent) return;
+          iotFinishedSent = true;
+          clearInterval(finishTimer);
+
+          console.log("IOT -> Sending completion data to Qualtrics. Entries:", iotLogs.length);
+
+          // Short delay ensures any final trial XHR log is captured first
+          setTimeout(function () {
+            window.parent.postMessage(
+              {
+                type: "QUALTRICS_IOT_COMPLETE",
+                payload: JSON.stringify(iotLogs)
+              },
+              "*"
+            );
+          }, 500);
+        }
+
+        function checkHashForFinish() {
+          if (window.location.hash && window.location.hash.indexOf("#iot-complete") === 0) {
+            notifyQualtricsComplete();
+          }
+        }
+
+        window.addEventListener("hashchange", checkHashForFinish);
+        const finishTimer = setInterval(checkHashForFinish, 250);
       })();
     </script>
 
